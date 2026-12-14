@@ -2,9 +2,13 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.vscode/
 
 data/
 results/
 *.pt
 *.pth
 *.onnx
+Cours_M2I2A*.pdf
+projet_detection_anomalies_cardiaques_PCG.pdf
+Exemple_article/
