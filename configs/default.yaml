@@ -1,0 +1,17 @@
+# Configuration centrale du projet.
+# Les chemins relatifs sont résolus par rapport à la racine du dépôt (dossier contenant pyproject.toml).
+
+paths:
+  data_dir: ../Projet/data            # training-a..f + annotations (jamais copié dans le dépôt)
+  results_dir: results
+  splits_dir: results/splits
+
+data:
+  sources: [a, b, c, d, e, f]
+  fs: 2000                     # fréquence d'échantillonnage des WAV PhysioNet 2016 (vérifiée en EDA)
+  positive_label: abnormal     # classe positive pour Se / précision / F1 (décision D-15)
+
+splits:
+  n_folds: 5                   # validation croisée externe groupée et stratifiée (D-14)
+  seeds: [0, 1, 2]             # 3 répétitions (D-14)
+  inner_val_fraction: 0.2      # part de l'entraînement réservée à la validation interne (seuil, early stopping)

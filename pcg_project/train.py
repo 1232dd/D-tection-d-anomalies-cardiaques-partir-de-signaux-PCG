@@ -262,11 +262,12 @@ def _fit_nested_model(
 
     sample_weights = _source_class_sample_weights(labels, sources)
     model = _make_nested_model(seed, model_type, None, model_c)
+    classifier_step = model.steps[-1][0]
     model.fit(
         features,
         labels,
         standardscaler__sample_weight=sample_weights,
-        logisticregression__sample_weight=sample_weights,
+        **{f"{classifier_step}__sample_weight": sample_weights},
     )
     return model
 

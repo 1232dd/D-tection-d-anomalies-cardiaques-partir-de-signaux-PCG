@@ -63,6 +63,27 @@ class NestedEvaluationTests(unittest.TestCase):
                 group_weights = weights[(sources == source) & (labels == label)]
                 self.assertAlmostEqual(float(group_weights.sum()), 4.0)
 
+    def test_source_class_weighting_works_with_linear_svm(self):
+        rng = np.random.default_rng(0)
+        sources = np.repeat(["a", "b", "c"], 20)
+        labels = np.tile([0, 1], 30)
+        features = rng.normal(size=(60, 3)) + labels[:, None]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            result = run_nested_evaluation(
+                {"mfcc": features},
+                labels,
+                sources,
+                Path(temp_dir),
+                source_weighting="source-class",
+                model_type="linear-svm",
+            )
+
+        self.assertEqual(result["model_type"], "linear-svm")
+        self.assertEqual(
+            result["selection"]["training_weighting"], "source-class"
+        )
+
     def test_source_class_weights_reject_missing_source_class(self):
         labels = np.array([0, 1, 0])
         sources = np.array(["a", "a", "b"])

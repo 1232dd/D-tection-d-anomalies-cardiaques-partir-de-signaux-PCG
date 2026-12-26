@@ -176,18 +176,80 @@ Pour auditer à nouveau les étiquettes et les fichiers :
 .\.venv\Scripts\python.exe -m pcg_project.dataset --data-root data/raw
 ```
 
-## Structure prévue
+## Réseaux compacts, adversaire de source et compression
 
-- `data/raw/` : données originales (non versionnées).
-- `data/processed/` : données dérivées (non versionnées).
-- `pcg_project/` : code du projet.
-- `tests/` : tests.
-- `results/` : résultats et mesures (non versionnés).
+Cette partie prolonge la baseline linéaire avec un protocole commun à tous les
+modèles et un modèle conçu pour l'embarqué. Elle est décrite dans le papier
+(`paper/main.pdf`).
+
+- **Protocole commun** : validation croisée groupée (5 plis × 3 graines) et
+  sous-base tenue à l'écart (A–F × 3 graines), soit 33 plis ; seuil choisi sur la
+  validation de chaque pli ; AUC calculée dans chaque modèle (par pli, ou par
+  sous-base) puis moyennée.
+- **Baselines** : les modèles linéaires ci-dessus, rejoués dans ces découpages,
+  et deux baselines « source seule » (identité de la sous-base ; indices
+  d'acquisition : décalage DC, crête, durée, RMS).
+- **Modèle proposé** : TCN causal de 9 425 paramètres exécutable en flux
+  (`pcg_edge/models/tcn.py`), entraîné avec un adversaire de source conditionné
+  par le label (`pcg_edge/models/adversary.py`), supprimé à l'export.
+- **Comparaison** : CNN 2D sur MFCC (`pcg_edge/models/cnn2d.py`).
+- **Compression** (`scripts/compress.py`) : INT8 statique onnxruntime (le même
+  modèle est évalué et mesuré), pruning structuré des convolutions 1×1,
+  distillation vers un TCN de ~4 k paramètres, et leur combinaison, chacun
+  évalué dans les deux protocoles avec des écarts appariés.
+
+### Installation (macOS / Linux)
+
+```bash
+python3.12 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+Les données sont lues dans le dossier indiqué par `configs/default.yaml`
+(`paths.data_dir`, par défaut `../Projet/data`, qui contient `training-a` à
+`training-f` et `annotations/`).
+
+### Reproduire
+
+Toutes les commandes se lancent depuis la racine, avec `PYTHONPATH=.` :
+
+```bash
+export PYTHONPATH=.
+bash scripts/run_all.sh            # tout : découpages, modèles, compression, figures
+```
+
+Ou étape par étape :
+
+```bash
+.venv/bin/python scripts/make_splits.py && .venv/bin/python scripts/extend_loso_seeds.py --seeds 1 2
+.venv/bin/python scripts/linear_on_splits.py                         # results/linear/
+.venv/bin/python scripts/train_net.py --model tcn --name adv_all --adv-lambda 0.3
+.venv/bin/python scripts/compress.py --run tcn/adv_all --adv-lambda 0.3   # results/compression/
+.venv/bin/python scripts/deploy_benchmark.py                          # mesures de déploiement
+.venv/bin/python scripts/make_figures.py                              # figures et tableaux du rapport
+```
+
+Démonstration sur un enregistrement (modèle INT8 exporté, pipeline complet) :
+
+```bash
+.venv/bin/python scripts/infer.py ../Projet/data/training-a/a0001.wav
+```
+
+## Structure
+
+- `pcg_project/` : baseline linéaire (audit, caractéristiques, modèles, INT8, validation par sous-base).
+- `pcg_edge/` : prétraitement, découpages, MFCC, réseaux (TCN, CNN), adversaire, entraînement, évaluation.
+- `scripts/` : expériences, compression, déploiement, figures (`run_all.sh` enchaîne tout).
+- `configs/default.yaml` : chemins et paramètres des découpages.
+- `paper/main.pdf` : rapport (article au format IEEE).
+- `tests/` (unittest) et `tests_nets/` (pytest) : tests.
+- `results/` : résultats et modèles (non versionnés).
 
 ## Tests
 
-Depuis la racine du projet :
-
-```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```bash
+.venv/bin/python -m unittest discover -s tests -v
+.venv/bin/python -m pytest tests_nets -q
 ```
+
+Sous Windows (PowerShell) : `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`.

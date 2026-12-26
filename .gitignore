@@ -12,3 +12,22 @@ results/
 Cours_M2I2A*.pdf
 projet_detection_anomalies_cardiaques_PCG.pdf
 Exemple_article/
+logs/
+
+# Notes internes (ne font pas partie du rendu)
+RESUME_PROJET.md
+TODO.md
+
+# Fichiers système et intermédiaires
+.DS_Store
+*.log
+*.aux
+*.out
+*.bbl
+*.blg
+*.synctex.gz
+*.npz
+*.joblib
+
+paper/*
+!paper/main.pdf
