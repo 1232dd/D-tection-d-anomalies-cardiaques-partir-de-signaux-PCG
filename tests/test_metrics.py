@@ -17,6 +17,19 @@ class BinaryMetricsTests(unittest.TestCase):
         self.assertEqual(metrics.sensitivity, 1.0)
         self.assertEqual(metrics.specificity, 0.5)
         self.assertEqual(metrics.macc, 0.75)
+        self.assertEqual(
+            metrics.confusion_matrix(),
+            {
+                "true_normal": {
+                    "predicted_normal": 1,
+                    "predicted_abnormal": 1,
+                },
+                "true_abnormal": {
+                    "predicted_normal": 0,
+                    "predicted_abnormal": 2,
+                },
+            },
+        )
 
     def test_rejects_mismatched_label_lengths(self):
         with self.assertRaisesRegex(ValueError, "same length"):

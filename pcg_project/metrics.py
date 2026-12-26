@@ -16,6 +16,19 @@ class BinaryMetrics:
     specificity: float
     macc: float
 
+    def confusion_matrix(self) -> dict[str, dict[str, int]]:
+        """Return counts with true classes as rows and predictions as columns."""
+        return {
+            "true_normal": {
+                "predicted_normal": int(self.true_negative),
+                "predicted_abnormal": int(self.false_positive),
+            },
+            "true_abnormal": {
+                "predicted_normal": int(self.false_negative),
+                "predicted_abnormal": int(self.true_positive),
+            },
+        }
+
 
 def binary_metrics(
     y_true: Iterable[int], y_pred: Iterable[int]

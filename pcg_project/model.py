@@ -1,16 +1,18 @@
-"""Logistic regression and dynamic INT8 quantization helpers."""
+"""Linear classifiers and dynamic INT8 quantization helpers."""
 
 from dataclasses import dataclass
+from typing import Optional
 
 import numpy as np
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
+from sklearn.svm import LinearSVC
 
 
 @dataclass(frozen=True)
 class QuantizedLinearModel:
-    """Standardized logistic regression with per-record INT8 inputs and weights."""
+    """Standardized binary linear classifier with INT8 inputs and weights."""
 
     feature_mean: np.ndarray
     feature_scale: np.ndarray
@@ -18,8 +20,8 @@ class QuantizedLinearModel:
     weight_scale: float
     intercept: float
 
-    def predict(self, features: np.ndarray) -> np.ndarray:
-        """Predict labels using integer dot products and floating-point logits."""
+    def decision_function(self, features: np.ndarray) -> np.ndarray:
+        """Return decision scores using integer dot products and float scaling."""
         features = np.asarray(features, dtype=np.float32)
         standardized = (features - self.feature_mean) / self.feature_scale
         row_max = np.max(np.abs(standardized), axis=1, keepdims=True)
@@ -31,32 +33,65 @@ class QuantizedLinearModel:
         accumulators = input_int8.astype(np.int32) @ self.weight_int8.astype(
             np.int32
         )
-        logits = (
+        scores = (
             accumulators.astype(np.float32) * input_scale[:, 0]
             * self.weight_scale
             + self.intercept
         )
-        return (logits >= 0).astype(np.int64)
+        return scores
+
+    def predict(self, features: np.ndarray) -> np.ndarray:
+        """Predict labels with the default zero-score decision threshold."""
+        return (self.decision_function(features) >= 0).astype(np.int64)
 
 
-def make_float_model(seed: int = 42):
-    """Create a balanced, reproducible logistic-regression baseline."""
+def make_float_model(
+    seed: int = 42, class_weight: Optional[str] = "balanced"
+):
+    """Create a reproducible logistic-regression model."""
     return make_pipeline(
         StandardScaler(),
         LogisticRegression(
-            class_weight="balanced",
+            class_weight=class_weight,
             max_iter=2000,
             random_state=seed,
         ),
     )
 
 
-def quantize_model(model) -> QuantizedLinearModel:
-    """Quantize a fitted binary logistic model's weights symmetrically to INT8."""
-    scaler = model.named_steps["standardscaler"]
-    classifier = model.named_steps["logisticregression"]
+def make_linear_svm_model(
+    seed: int = 42,
+    class_weight: Optional[str] = "balanced",
+    c: float = 1.0,
+):
+    """Create a reproducible linear support-vector classifier."""
+    return make_pipeline(
+        StandardScaler(),
+        LinearSVC(
+            C=c,
+            class_weight=class_weight,
+            max_iter=5000,
+            random_state=seed,
+            dual="auto",
+        ),
+    )
+
+
+def _get_binary_linear_classifier(model):
+    classifier = model.steps[-1][1]
+    if not hasattr(classifier, "coef_") or not hasattr(
+        classifier, "intercept_"
+    ):
+        raise ValueError("Only a fitted linear classifier is supported")
     if classifier.coef_.shape[0] != 1:
-        raise ValueError("Only a fitted binary classifier can be quantized")
+        raise ValueError("Only fitted binary linear classifiers are supported")
+    return classifier
+
+
+def quantize_model(model) -> QuantizedLinearModel:
+    """Quantize a fitted binary linear model's weights symmetrically to INT8."""
+    scaler = model.named_steps["standardscaler"]
+    classifier = _get_binary_linear_classifier(model)
 
     weights = classifier.coef_[0].astype(np.float32)
     weight_max = float(np.max(np.abs(weights)))
@@ -76,7 +111,7 @@ def quantize_model(model) -> QuantizedLinearModel:
 def save_float_model(model, path) -> None:
     """Save only the numerical state needed to reproduce float inference."""
     scaler = model.named_steps["standardscaler"]
-    classifier = model.named_steps["logisticregression"]
+    classifier = _get_binary_linear_classifier(model)
     np.savez_compressed(
         path,
         feature_mean=scaler.mean_.astype(np.float32),

@@ -13,7 +13,15 @@ HOP_SIZE = 50
 FFT_SIZE = 256
 MEL_FILTER_COUNT = 20
 MFCC_COUNT = 13
-FEATURE_VERSION = 1
+FEATURE_VERSION = 2
+SIGNAL_FEATURE_COUNT = 16
+SIGNAL_TEMPORAL_FEATURE_COUNT = 4
+_FREQUENCY_BANDS = (
+    (20.0, 100.0),
+    (100.0, 250.0),
+    (250.0, 400.0),
+    (400.0, 800.0),
+)
 
 
 def _hz_to_mel(frequency: np.ndarray) -> np.ndarray:
@@ -74,6 +82,24 @@ def read_pcm_recording(path: Path) -> np.ndarray:
 
 def extract_mfcc_summary(signal: np.ndarray) -> np.ndarray:
     """Summarize MFCCs from a waveform as per-coefficient mean and stddev."""
+    frames = _frame_signal(signal)
+    spectrum = np.fft.rfft(frames * _WINDOW, n=FFT_SIZE, axis=1)
+    power_spectrum = (np.abs(spectrum) ** 2 / FFT_SIZE).astype(np.float32)
+    mel_energy = power_spectrum @ _MEL_FILTERS.T
+    log_mel_energy = np.log(np.maximum(mel_energy, 1e-10))
+    mfcc = dct(log_mel_energy, type=2, axis=1, norm="ortho")[:, :MFCC_COUNT]
+
+    summary = np.concatenate(
+        (
+            np.mean(mfcc, axis=0, dtype=np.float64),
+            np.std(mfcc, axis=0, dtype=np.float64),
+        )
+    )
+    return summary.astype(np.float32)
+
+
+def _frame_signal(signal: np.ndarray) -> np.ndarray:
+    """Center a waveform and divide it into overlapping analysis frames."""
     signal = np.asarray(signal, dtype=np.float32).reshape(-1)
     if signal.size == 0:
         raise ValueError("Cannot extract features from an empty recording")
@@ -90,18 +116,48 @@ def extract_mfcc_summary(signal: np.ndarray) -> np.ndarray:
     frames = np.stack(
         [signal[start : start + FRAME_SIZE] for start in frame_starts]
     )
-    spectrum = np.fft.rfft(frames * _WINDOW, n=FFT_SIZE, axis=1)
-    power_spectrum = (np.abs(spectrum) ** 2 / FFT_SIZE).astype(np.float32)
-    mel_energy = power_spectrum @ _MEL_FILTERS.T
-    log_mel_energy = np.log(np.maximum(mel_energy, 1e-10))
-    mfcc = dct(log_mel_energy, type=2, axis=1, norm="ortho")[
-        :, :MFCC_COUNT
-    ]
+    return frames
 
+
+def extract_signal_summary(signal: np.ndarray) -> np.ndarray:
+    """Summarize frame-level amplitude and spectral statistics."""
+    frames = _frame_signal(signal)
+    spectrum = np.fft.rfft(frames * _WINDOW, n=FFT_SIZE, axis=1)
+    power = (np.abs(spectrum) ** 2 / FFT_SIZE).astype(np.float32)
+    frequencies = np.fft.rfftfreq(FFT_SIZE, d=1.0 / SAMPLE_RATE)
+
+    rms = np.sqrt(np.mean(frames**2, axis=1))
+    zero_crossing_rate = np.mean(
+        (frames[:, 1:] * frames[:, :-1]) < 0, axis=1
+    )
+
+    analysis_band = (frequencies >= 20.0) & (frequencies < 800.0)
+    band_frequencies = frequencies[analysis_band]
+    band_power = power[:, analysis_band]
+    total_power = np.sum(band_power, axis=1)
+    safe_total = np.maximum(total_power, 1e-12)
+
+    centroid = np.sum(band_power * band_frequencies, axis=1) / safe_total
+    probabilities = band_power / safe_total[:, np.newaxis]
+    spectral_entropy = -np.sum(
+        probabilities * np.log(np.maximum(probabilities, 1e-12)), axis=1
+    ) / np.log(band_power.shape[1])
+
+    band_energy_ratios = []
+    for low_hz, high_hz in _FREQUENCY_BANDS:
+        band_mask = (frequencies >= low_hz) & (frequencies < high_hz)
+        band_energy_ratios.append(
+            np.sum(power[:, band_mask], axis=1) / safe_total
+        )
+
+    frame_features = np.column_stack(
+        [rms, zero_crossing_rate, centroid, spectral_entropy]
+        + band_energy_ratios
+    )
     summary = np.concatenate(
         (
-            np.mean(mfcc, axis=0, dtype=np.float64),
-            np.std(mfcc, axis=0, dtype=np.float64),
+            np.mean(frame_features, axis=0, dtype=np.float64),
+            np.std(frame_features, axis=0, dtype=np.float64),
         )
     )
     return summary.astype(np.float32)
@@ -110,3 +166,9 @@ def extract_mfcc_summary(signal: np.ndarray) -> np.ndarray:
 def extract_recording_features(path: Path) -> np.ndarray:
     """Read a challenge WAV file and return its fixed-size MFCC summary."""
     return extract_mfcc_summary(read_pcm_recording(path))
+
+
+def extract_recording_feature_sets(path: Path) -> tuple[np.ndarray, np.ndarray]:
+    """Read one recording and return MFCC and additional signal features."""
+    signal = read_pcm_recording(path)
+    return extract_mfcc_summary(signal), extract_signal_summary(signal)
