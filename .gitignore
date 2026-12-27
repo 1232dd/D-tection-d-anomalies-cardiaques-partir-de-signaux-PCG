@@ -4,7 +4,7 @@ __pycache__/
 .pytest_cache/
 .vscode/
 
-data/
+/data/
 results/
 *.pt
 *.pth
